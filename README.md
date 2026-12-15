@@ -108,6 +108,10 @@ outline(nodes) -> str | allocates; otherwise pure
 save_export(name, ext, base64) -> str | reads environment variables; reads files; writes, creates or deletes files | 1 requires
 ```
 
+## Support Prism
+
+Prism is free. If it's useful to you, you can [sponsor it on GitHub](https://github.com/sponsors/helloodokai) or [tip on Ko-fi](https://ko-fi.com/helloodokai).
+
 ## Licence
 
 MIT

@@ -75,6 +75,15 @@ pre.cards code { font-size: 12px; white-space: pre; }
 .build pre { margin: 20px 0 14px; }
 .build p { color: var(--ink-2); font-size: 15px; }
 
+.support { padding: clamp(48px, 7vw, 80px) 0; border-top: 1px solid var(--line); text-align: center; }
+.support p { color: var(--ink-2); max-width: 560px; margin: 14px auto 26px; }
+.give { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.heart { display: inline-flex; align-items: center; gap: 9px; background: var(--ink); color: var(--bg); text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 22px; border-radius: 980px; }
+.heart::before { content: "\2665"; color: #e5426d; font-size: 16px; }
+.heart:hover { opacity: .88; }
+.heart.cup { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.heart.cup::before { content: "\2615"; color: #e8913a; }
+.heart.cup:hover { opacity: 1; background: var(--code); }
 footer { border-top: 1px solid var(--line); padding: 28px 20px 40px; text-align: center; font-size: 14px; color: var(--ink-3); }
 footer a { color: var(--ink-2); }
 
