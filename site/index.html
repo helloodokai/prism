@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism: a mind map that a model grows as you touch it</title>
+<meta name="description" content="Type one thought and related ideas settle around it. Combine them, look at them through other eyes, research them on the web. A desktop app for Mac, Windows and Linux, written in Vow.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Prism">
+<meta property="og:description" content="A mind map that a model grows as you touch it. Mac, Windows and Linux.">
+<meta property="og:image" content="img/map.jpg">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">Prism</a>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#vow">Built with Vow</a>
+    <a href="https://github.com/helloodokai/prism">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero">
+  <h1>One thought in,<br>many ways of seeing it out.</h1>
+  <p class="lede">Prism is a mind map that a model grows as you touch it. Type a thought and related ideas settle around it. Drag one onto another and they combine. Look at any of them through other eyes. There's nothing to chat with: you move things and the model answers in place.</p>
+
+  <div class="install" id="install">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-os="mac">Mac</button>
+      <button role="tab" data-os="windows">Windows</button>
+      <button role="tab" data-os="linux">Linux</button>
+    </div>
+    <div class="cmd" data-os="mac"><code>curl -fsSL https://helloodokai.github.io/prism/install.sh | sh</code><button class="copy">Copy</button></div>
+    <div class="cmd" data-os="windows"><code>irm https://helloodokai.github.io/prism/install.ps1 | iex</code><button class="copy">Copy</button></div>
+    <div class="cmd" data-os="linux"><code>curl -fsSL https://helloodokai.github.io/prism/install.sh | sh</code><button class="copy">Copy</button></div>
+    <p class="note" data-os="mac">Paste it into Terminal. Prism lands in Applications and opens. Apple silicon Macs.</p>
+    <p class="note" data-os="windows">Paste it into PowerShell. Windows 10 or 11; no admin needed, and it adds a Start menu entry.</p>
+    <p class="note" data-os="linux">x86_64 or arm64. Needs WebKitGTK 4.1, and the script tells you how to get it if it's missing.</p>
+    <p class="files">Or download the files from the <a href="https://github.com/helloodokai/prism/releases/latest">latest release</a>.</p>
+  </div>
+
+  <figure class="film">
+    <video src="img/tides.mp4" poster="img/tides-poster.jpg" autoplay muted loop playsinline></video>
+    <figcaption>A map of “Tides” growing, exported from Prism as a film.</figcaption>
+  </figure>
+</section>
+
+<section class="feature" id="how">
+  <div class="text">
+    <p class="kicker">Grow</p>
+    <h2>A thought becomes a map</h2>
+    <p>Type anything: a word, a question, a half-formed idea. Seven related ideas bloom around it, each with a note on why it's there. Double-click any of them and it grows its own branch. Drag one idea onto another and the model finds what joins them.</p>
+  </div>
+  <picture><source srcset="img/map-dark.jpg" media="(prefers-color-scheme: dark)"><img src="img/map.jpg" alt="A Prism map grown from the word Tides" loading="lazy"></picture>
+</section>
+
+<section class="feature flip">
+  <div class="text">
+    <p class="kicker">The lens</p>
+    <h2>Look through other eyes</h2>
+    <p>Drag the lens over an idea and, a moment later, the model sees it differently: as a child would, from the year 2100, as its opposite, a poet, a skeptic, over deep time, or through a lens you write yourself. Click to keep what it saw.</p>
+  </div>
+  <picture><source srcset="img/lens-dark.jpg" media="(prefers-color-scheme: dark)"><img src="img/lens.jpg" alt="The lens showing an idea through a child's eyes" loading="lazy"></picture>
+</section>
+
+<section class="feature">
+  <div class="text">
+    <p class="kicker">Research</p>
+    <h2>Turn the map into a report</h2>
+    <p>Press R and the whole map is researched on the web and written up with numbered sources. Claude and GPT use their own web search. A local model searches through Ollama, and then only the search queries leave your computer.</p>
+  </div>
+  <picture><source srcset="img/report-dark.jpg" media="(prefers-color-scheme: dark)"><img src="img/report.jpg" alt="A research report beside the map" loading="lazy"></picture>
+</section>
+
+<section class="feature flip">
+  <div class="text">
+    <p class="kicker">Keep it</p>
+    <h2>Saved as you go, and out in any shape</h2>
+    <p>Every map saves itself to Documents/Prism. Start a new one with ⌘N and come back to any of them later. Export a map as an image, a vector drawing, a film of it growing, or a Markdown outline.</p>
+  </div>
+  <picture><source srcset="img/maps-dark.jpg" media="(prefers-color-scheme: dark)"><img src="img/maps.jpg" alt="The list of saved maps" loading="lazy"></picture>
+</section>
+
+<section class="feature">
+  <div class="text">
+    <p class="kicker">Your model</p>
+    <h2>Run it on your own computer, or bring a key</h2>
+    <p>At the first start Prism asks who should think with you: a model on this computer through <a href="https://ollama.com">Ollama</a> (free, and your ideas stay put), Anthropic, or OpenAI or any server that speaks its API. It lists the models you can use and you pick one.</p>
+    <p>Keys go in your system's own secret store: the Keychain on a Mac, DPAPI on Windows, the Secret Service on Linux. The page never sees them again, and a key is only ever sent to the address it was saved with.</p>
+  </div>
+  <picture><source srcset="img/setup-dark.jpg" media="(prefers-color-scheme: dark)"><img src="img/setup.jpg" alt="Choosing a provider and a model" loading="lazy"></picture>
+</section>
+
+<section class="vow" id="vow">
+  <p class="kicker">Built with Vow</p>
+  <h2>Small enough to read, strict enough to trust</h2>
+  <p class="lede">Prism is written in <a href="https://helloodokai.github.io/vow">Vow</a>, a small compiled language made for agents to write and people to review. Every function says what it may touch, and the compiler holds it to that. The page draws the map; everything that touches the network, the disk or your keys is Vow, in about a thousand lines across five files.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h3>One file says what the app may ever do</h3>
+      <p>This is Prism's <code>vow.policy</code>. Only two files may use the network, and only one may run another program (to reach the system's secret store). A function anywhere else that tried would not compile.</p>
+<pre><code><span class="c">// vow.policy</span>
+<span class="k">allow</span> Env;
+<span class="k">allow</span> Fs(read);
+<span class="k">allow</span> Fs(write);
+<span class="k">allow</span> Net <span class="k">in</span> <span class="s">"models.vow"</span>;
+<span class="k">allow</span> Net <span class="k">in</span> <span class="s">"research.vow"</span>;
+<span class="k">allow</span> Proc <span class="k">in</span> <span class="s">"vault.vow"</span>;</code></pre>
+    </div>
+    <div class="card">
+      <h3>Rules live in the function's header</h3>
+      <p>A saved map is named by an id the page makes. This check runs before every open, save and remove, so a page that asked for <code>../settings</code> gets an error instead of a file. The examples are tests: <code>vowc test</code> runs them.</p>
+<pre><code><span class="k">pub fn</span> map_id_ok(id: str) -> bool
+  <span class="k">example</span> map_id_ok(<span class="s">"3f9a0c1d-77aa-4b1e"</span>)
+  <span class="k">example not</span> map_id_ok(<span class="s">"../settings"</span>)
+  <span class="k">example not</span> map_id_ok(<span class="s">"a/b"</span>)
+{
+    <span class="k">return</span> re_test(id, <span class="s">"^[a-z0-9-]{6,64}$"</span>);
+}
+
+<span class="k">pub fn</span> open_map(id: str) -> str <span class="k">uses</span> Env, Fs(read)
+  <span class="k">requires</span> map_id_ok(id)</code></pre>
+    </div>
+    <div class="card">
+      <h3>A key only goes where it was saved</h3>
+      <p>The page never holds a saved key. When it asks for models at a new address, the saved key isn't sent there: you'd have to type it again. Pure functions like this one carry their proof with them.</p>
+<pre><code><span class="k">pub fn</span> key_for(saved: Account, endpoint: str, typed: str) -> str
+  <span class="k">example</span> key_for(Account { key: <span class="s">"old"</span>, endpoint: <span class="s">""</span>, },
+                  <span class="s">""</span>, <span class="s">""</span>) == <span class="s">"old"</span>
+  <span class="k">example</span> key_for(Account { key: <span class="s">"old"</span>, endpoint: <span class="s">""</span>, },
+                  <span class="s">"https://elsewhere"</span>, <span class="s">""</span>) == <span class="s">""</span></code></pre>
+    </div>
+    <div class="card">
+      <h3>Review cards instead of reading every line</h3>
+      <p><code>vowc review</code> prints one line per function: what it may do, in plain words, and how many contracts and examples back it. This is what a reviewer reads first.</p>
+<pre class="cards"><code>setup() -> Setup | reads files; runs other programs
+choose(kind, endpoint, key, model) -> str | reads files; writes files; runs other programs | 2 requires
+open_map(id) -> str | reads environment variables; reads files | 1 requires
+complete(e, system, prompt, shape) -> Answer | network access; gives up after 180s
+key_for(saved, endpoint, typed) -> str | pure | 4 examples</code></pre>
+    </div>
+  </div>
+
+  <p class="more">The desktop shell is Vow's own: <code>vowc build main.vow --app</code> makes a signed Mac app, a single Windows .exe that uses the WebView2 already in Windows, or one Linux program on WebKitGTK. Every <code>pub fn</code> in <code>main.vow</code> becomes a function the page can call. <a href="https://github.com/helloodokai/prism">Read the source</a> or <a href="https://helloodokai.github.io/vow">learn Vow</a>.</p>
+</section>
+
+<section class="build">
+  <h2>Build it yourself</h2>
+<pre><code>git clone https://github.com/helloodokai/prism && cd prism
+vowc run main.vow --app</code></pre>
+  <p>You'll need <a href="https://helloodokai.github.io/vow">Vow</a>. To test with no model or network: <code>vowc test main.vow</code>.</p>
+</section>
+
+</main>
+
+<footer>
+  <p>Made by <a href="https://odok.ai">Odokai</a>. Written in <a href="https://helloodokai.github.io/vow">Vow</a>. <a href="https://github.com/helloodokai/prism">Source on GitHub</a>, MIT licence.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

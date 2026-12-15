@@ -1,0 +1,223 @@
+// Models: the one place Prism talks to a model. Three kinds of provider, each reached over HTTP:
+//   ollama     a model on this Mac (or another Ollama server), http://127.0.0.1:11434 by default
+//   anthropic  Claude at https://api.anthropic.com, or an endpoint that speaks the Messages API
+//   openai     https://api.openai.com/v1, or anything that speaks Chat Completions (LM Studio, vLLM, ...)
+// Prism makes these calls itself, not through Vow's Model effect, because the key and model are chosen in
+// the app and kept in the Keychain, where an app opened from the Finder can reach them.
+
+// Who answers: the provider kind, where it is, its key ("" for none) and the model.
+pub struct Engine { kind: str, base: str, key: str, model: str, }
+
+// A model's answer, or why there is none.
+pub struct Answer { ok: bool, text: str, why: str, }
+
+// The models a provider offers, or why the list could not be had.
+pub struct Found { ok: bool, models: List[str], why: str, }
+
+// ---- asking --------------------------------------------------------------------------------------------
+
+// Asks for an answer in a shape (see json_schema), or for plain text when `shape` is "".
+pub fn complete(e: Engine, system: str, prompt: str, shape: str) -> Answer uses Net
+  timeout 180
+{
+    let schema = if shape == "" { "" } else { json_schema(shape) };
+    let r = http_request("POST", ask_url(e), headers(e), ask_body(e, system, prompt, schema));
+    if r.status == 0 { return Answer { ok: false, text: "", why: f"Could not reach {host_of(e.base)}: {r.error}", }; }
+    if not r.ok { return Answer { ok: false, text: "", why: f"{host_of(e.base)} said {r.status}: {error_of(r.body)}", }; }
+    let text = answer_of(e.kind, r.body);
+    if text.trim() == "" { return Answer { ok: false, text: "", why: "The model gave an empty answer.", }; }
+    return Answer { ok: true, text: text, why: "", };
+}
+
+// Where a question goes.
+fn ask_url(e: Engine) -> str
+  example ask_url(Engine { kind: "ollama", base: "http://127.0.0.1:11434", key: "", model: "m", }) == "http://127.0.0.1:11434/api/chat"
+  example ask_url(Engine { kind: "anthropic", base: "https://api.anthropic.com", key: "", model: "m", }) == "https://api.anthropic.com/v1/messages"
+  example ask_url(Engine { kind: "openai", base: "https://api.openai.com/v1", key: "", model: "m", }) == "https://api.openai.com/v1/chat/completions"
+{
+    if e.kind == "ollama" { return f"{e.base}/api/chat"; }
+    if e.kind == "anthropic" { return f"{e.base}/v1/messages"; }
+    return f"{e.base}/chat/completions";
+}
+
+fn headers(e: Engine) -> List[str]
+  example headers(Engine { kind: "anthropic", base: "", key: "k", model: "m", }).len == 3
+  example headers(Engine { kind: "openai", base: "", key: "k", model: "m", })[1] == "Authorization: Bearer k"
+  example headers(Engine { kind: "openai", base: "", key: "", model: "m", }).len == 1
+{
+    var out = list_of(["Content-Type: application/json"]);
+    if e.kind == "anthropic" {
+        out.push(f"x-api-key: {e.key}");
+        out.push("anthropic-version: 2023-06-01");
+    } else if e.key != "" {
+        out.push(f"Authorization: Bearer {e.key}");
+    }
+    return out;
+}
+
+// The request body for each kind. `schema` is a JSON Schema, or "" for plain text.
+fn ask_body(e: Engine, system: str, prompt: str, schema: str) -> str
+  example json_str(ask_body(Engine { kind: "ollama", base: "", key: "", model: "g", }, "s", "p", "{}"), "messages.1.content", "") == "p"
+  example json_bool(ask_body(Engine { kind: "ollama", base: "", key: "", model: "g", }, "s", "p", ""), "think", true) == false
+  example json_has(ask_body(Engine { kind: "ollama", base: "", key: "", model: "g", }, "s", "p", ""), "format") == false
+  example json_str(ask_body(Engine { kind: "anthropic", base: "", key: "", model: "c", }, "s", "p", "{\"type\": \"object\"}"), "output_config.format.type", "") == "json_schema"
+  example json_i64(ask_body(Engine { kind: "anthropic", base: "", key: "", model: "c", }, "s", "p", ""), "max_tokens", 0) == 16000
+  example json_str(ask_body(Engine { kind: "openai", base: "", key: "", model: "o", }, "s", "p", "{\"type\": \"object\"}"), "response_format.json_schema.name", "") == "answer"
+  example json_str(ask_body(Engine { kind: "openai", base: "", key: "", model: "o", }, "s", "p", ""), "messages.0.role", "") == "system"
+  example json_has(ask_body(Engine { kind: "openai", base: "", key: "", model: "o", }, "s", "p", ""), "response_format") == false
+{
+    let m = json_quote(e.model);
+    let sys = json_quote(system);
+    let user = json_quote(prompt);
+    let chat = f"[{{\"role\": \"system\", \"content\": {sys}}}, {{\"role\": \"user\", \"content\": {user}}}]";
+    if e.kind == "ollama" {
+        let format = if schema == "" { "" } else { f", \"format\": {schema}" };
+        return f"{{\"model\": {m}, \"messages\": {chat}, \"stream\": false, \"think\": false{format}}}";
+    }
+    if e.kind == "anthropic" {
+        let most = if schema == "" { 16000 } else { 4000 };
+        let format = if schema == "" { "" } else { f", \"output_config\": {{\"format\": {{\"type\": \"json_schema\", \"schema\": {schema}}}}}" };
+        return f"{{\"model\": {m}, \"max_tokens\": {most}, \"system\": {sys}, \"messages\": [{{\"role\": \"user\", \"content\": {user}}}]{format}}}";
+    }
+    let format = if schema == "" { "" } else { f", \"response_format\": {{\"type\": \"json_schema\", \"json_schema\": {{\"name\": \"answer\", \"strict\": true, \"schema\": {schema}}}}}" };
+    return f"{{\"model\": {m}, \"messages\": {chat}{format}}}";
+}
+
+// The text of a reply: Ollama's message, Claude's text blocks, or the first Chat Completions choice.
+fn answer_of(kind: str, body: str) -> str
+  example answer_of("ollama", "{\"message\": {\"content\": \"{}\"}}") == "{}"
+  example answer_of("anthropic", "{\"content\": [{\"type\": \"thinking\", \"thinking\": \"\"}, {\"type\": \"text\", \"text\": \"a\"}, {\"type\": \"text\", \"text\": \"b\"}]}") == "ab"
+  example answer_of("openai", "{\"choices\": [{\"message\": {\"content\": \"hi\"}}]}") == "hi"
+  example answer_of("openai", "nope") == ""
+{
+    if kind == "ollama" { return json_str(body, "message.content", ""); }
+    if kind == "anthropic" {
+        var out = "";
+        for i in 0..json_len(body, "content") {
+            if json_str(body, f"content.{i}.type", "") == "text" { out += json_str(body, f"content.{i}.text", ""); }
+        }
+        return out;
+    }
+    return json_str(body, "choices.0.message.content", "");
+}
+
+// What went wrong, from an error reply in any of the three styles.
+pub fn error_of(body: str) -> str
+  example error_of("{\"error\": {\"message\": \"bad key\"}}") == "bad key"
+  example error_of("{\"error\": \"model not found\"}") == "model not found"
+  example error_of("<html>") == "no message"
+{
+    let m = json_str(body, "error.message", "");
+    if m != "" { return m; }
+    return json_str(body, "error", "no message");
+}
+
+// ---- finding models ------------------------------------------------------------------------------------
+
+// The models a provider offers, newest or best-known first.
+pub fn discover(kind: str, base: str, key: str) -> Found uses Net
+  timeout 10
+{
+    let e = Engine { kind: kind, base: base, key: key, model: "", };
+    let url = if kind == "ollama" { f"{base}/api/tags" } else { if kind == "anthropic" { f"{base}/v1/models?limit=100" } else { f"{base}/models" } };
+    let r = http_request("GET", url, headers(e), "");
+    if r.status == 0 {
+        let why = if kind == "ollama" { "Ollama isn't running on this Mac. Install it from ollama.com and open it." } else { f"Could not reach {host_of(base)}: {r.error}" };
+        return Found { ok: false, models: list(str), why: why, };
+    }
+    if not r.ok { return Found { ok: false, models: list(str), why: f"{host_of(base)} said {r.status}: {error_of(r.body)}", }; }
+    let models = models_from(kind, r.body, base == "https://api.openai.com/v1");
+    if models.len == 0 {
+        let why = if kind == "ollama" { "Ollama has no models yet. In Terminal: ollama pull gemma4" } else { "No models came back." };
+        return Found { ok: false, models: models, why: why, };
+    }
+    return Found { ok: true, models: models, why: "", };
+}
+
+// The model names in a list reply. For api.openai.com only the ones that chat are kept.
+fn models_from(kind: str, body: str, official: bool) -> List[str]
+  example models_from("ollama", "{\"models\": [{\"name\": \"gemma4\"}, {\"name\": \"nomic-embed-text\"}]}", false) == list_of(["gemma4"])
+  example models_from("anthropic", "{\"data\": [{\"id\": \"claude-opus-5-5\"}, {\"id\": \"claude-haiku-5-5\"}]}", false) == list_of(["claude-opus-5-5", "claude-haiku-5-5"])
+  example models_from("openai", "{\"data\": [{\"id\": \"gpt-6.2-sol\"}, {\"id\": \"tts-1\"}, {\"id\": \"text-embedding-3-small\"}]}", true) == list_of(["gpt-6.2-sol"])
+  example models_from("openai", "{\"data\": [{\"id\": \"qwen-local\"}]}", false) == list_of(["qwen-local"])
+  example models_from("openai", "{\"data\": [{\"id\": \"qwen-local\"}]}", true).len == 0
+{
+    let path = if kind == "ollama" { "models" } else { "data" };
+    let field = if kind == "ollama" { "name" } else { "id" };
+    var out = list(str);
+    for i in 0..json_len(body, path) {
+        let id = json_str(body, f"{path}.{i}.{field}", "");
+        if id != "" and not id.contains("embed") and (not official or chats(id)) { out.push(id); }
+    }
+    return out;
+}
+
+// An OpenAI model that answers chat, not speech, pictures or search.
+fn chats(id: str) -> bool
+  example chats("gpt-6.2-sol")
+  example chats("o5-mini")
+  example not chats("gpt-6-realtime")
+  example not chats("gpt-image-2")
+  example not chats("dall-e-3")
+{
+    if not (id.starts_with("gpt-") or (id.starts_with("o") and id.len > 1 and id[1] >= "0"[0] and id[1] <= "9"[0])) { return false; }
+    for word in list_of(["audio", "realtime", "tts", "transcribe", "image", "search", "moderation"]) {
+        if id.contains(word) { return false; }
+    }
+    return true;
+}
+
+// ---- addresses -----------------------------------------------------------------------------------------
+
+// Where a provider is reached: the saved endpoint, or the usual one.
+pub fn base_url(kind: str, endpoint: str) -> str
+  example base_url("ollama", "") == "http://127.0.0.1:11434"
+  example base_url("anthropic", "") == "https://api.anthropic.com"
+  example base_url("openai", "") == "https://api.openai.com/v1"
+  example base_url("openai", "https://p.example/v1/") == "https://p.example/v1"
+{
+    let e = endpoint.trim();
+    if e != "" {
+        if e.ends_with("/") { return e[0..e.len - 1]; }
+        return e;
+    }
+    if kind == "ollama" { return "http://127.0.0.1:11434"; }
+    return if kind == "anthropic" { "https://api.anthropic.com" } else { "https://api.openai.com/v1" };
+}
+
+// An endpoint Prism will send to: "" (the usual one), any https address, or plain http on this machine.
+pub fn endpoint_ok(e: str) -> bool
+  example endpoint_ok("")
+  example endpoint_ok("https://llm.example.com/v1")
+  example endpoint_ok("http://localhost:4000")
+  example endpoint_ok("http://127.0.0.1:8080/v1")
+  example not endpoint_ok("http://llm.example.com")
+  example not endpoint_ok("http://localhost.example.com")
+  example not endpoint_ok("https://a b")
+  example not endpoint_ok("ftp://x")
+  example not endpoint_ok("https://")
+{
+    if e == "" { return true; }
+    if e.contains(" ") or e.contains("\n") or host_of(e) == "" { return false; }
+    if e.starts_with("https://") { return true; }
+    return e.starts_with("http://") and (host_of(e) == "localhost" or host_of(e) == "127.0.0.1");
+}
+
+// The host name in an address, without its port: "" if there is none.
+pub fn host_of(url: str) -> str
+  example host_of("https://api.example.com/v1") == "api.example.com"
+  example host_of("http://localhost:4000") == "localhost"
+  example host_of("nothing") == ""
+  example host_of("://a.example") == "a.example"
+  example host_of("https:///x") == ""
+  example host_of("https://:80/x") == ""
+{
+    let at = url.find("://");
+    if at < 0 { return ""; }
+    var rest = url[at + 3..url.len];
+    let slash = rest.find("/");
+    if slash >= 0 { rest = rest[0..slash]; }
+    let colon = rest.find(":");
+    if colon >= 0 { rest = rest[0..colon]; }
+    return rest;
+}

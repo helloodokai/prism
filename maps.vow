@@ -1,0 +1,79 @@
+// Saved maps: one JSON file per map in Documents/Prism, on every system. The page writes the map's JSON;
+// this file only checks it is JSON, names it by its id, and lists, opens and removes those files.
+
+pub struct MapInfo { id: str, title: str, saved: i64, ideas: i64, }
+
+// An id the page made: lower-case letters, digits and dashes, so it can never name a path outside the folder.
+pub fn map_id_ok(id: str) -> bool
+  example map_id_ok("3f9a0c1d-77aa-4b1e")
+  example not map_id_ok("../settings")
+  example not map_id_ok("a/b")
+  example not map_id_ok("")
+  example not map_id_ok("abc")
+{
+    return re_test(id, "^[a-z0-9-]{6,64}$");
+}
+
+fn maps_folder() -> str uses Env {
+    let home = env("HOME", env("USERPROFILE", ""));
+    return if home == "" { "" } else { f"{home}/Documents/Prism" };
+}
+
+fn map_file(folder: str, id: str) -> str
+  example map_file("/h/Documents/Prism", "abc123") == "/h/Documents/Prism/abc123.prism"
+{
+    return f"{folder}/{id}.prism";
+}
+
+// What the list shows about a saved map, read from its JSON.
+fn info_of(id: str, doc: str) -> MapInfo
+  example info_of("abc123", "{\"title\": \"Tides\", \"saved\": 5, \"nodes\": [{}, {}]}") == MapInfo { id: "abc123", title: "Tides", saved: 5, ideas: 2, }
+  example info_of("abc123", "{}") == MapInfo { id: "abc123", title: "Untitled", saved: 0, ideas: 0, }
+{
+    let n = json_len(doc, "nodes");
+    return MapInfo { id: id, title: json_str(doc, "title", "Untitled"), saved: json_i64(doc, "saved", 0),
+                     ideas: if n < 0 { 0 } else { n }, };
+}
+
+fn newer(a: MapInfo, b: MapInfo) -> bool { return a.saved > b.saved; }
+
+pub fn save_doc(id: str, doc: str) -> bool uses Env, Fs(write)
+  requires map_id_ok(id)
+  requires json_valid(doc)
+{
+    let folder = maps_folder();
+    if folder == "" or not make_dir(folder) { return false; }
+    write_file(map_file(folder, id), doc);
+    return true;
+}
+
+// Every saved map, the most recent first.
+pub fn list_docs() -> List[MapInfo] uses Env, Fs(read) {
+    var out = list(MapInfo);
+    let folder = maps_folder();
+    if folder == "" or not file_exists(folder) { return out; }
+    for name in list_dir(folder) {
+        if not name.ends_with(".prism") { continue; }
+        let id = name[0..name.len - 6];
+        if not map_id_ok(id) { continue; }
+        let doc = try_read_file(map_file(folder, id), "");
+        if json_valid(doc) { out.push(info_of(id, doc)); }
+    }
+    out.sort_by(newer);
+    return out;
+}
+
+// A saved map's JSON, or "" if there is none.
+pub fn open_doc(id: str) -> str uses Env, Fs(read)
+  requires map_id_ok(id)
+{
+    let folder = maps_folder();
+    return if folder == "" { "" } else { try_read_file(map_file(folder, id), "") };
+}
+
+pub fn remove_doc(id: str) -> bool uses Env, Fs(write)
+  requires map_id_ok(id)
+{
+    let folder = maps_folder();
+    return folder != "" and remove_file(map_file(folder, id));
+}

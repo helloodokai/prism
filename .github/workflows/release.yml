@@ -1,0 +1,55 @@
+# Builds Prism for Windows and Linux when a release is published, and attaches the files to it.
+# The Mac app is built and signed on a Mac with scripts/package-mac.sh and attached when the release is made.
+name: release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the builds to
+        required: true
+permissions:
+  contents: write
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: helloodokai/vow, path: vow }
+      - run: sudo apt-get update && sudo apt-get install -y build-essential clang pkg-config libwebkit2gtk-4.1-dev
+      - run: PYTHONPATH="$PWD/vow" python3 -m vowc build main.vow --app --release -o prism
+      - run: |
+          mkdir -p dist/prism && cp prism icon.png dist/prism/
+          tar -C dist -czf prism-linux-${{ matrix.arch }}.tar.gz prism
+          gh release upload "$TAG" prism-linux-${{ matrix.arch }}.tar.gz --clobber
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: helloodokai/vow, path: vow }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-gcc
+      - run: PYTHONPATH="$PWD/vow" python -m vowc build main.vow --app --release -o Prism.exe
+        env: { VOW_CC: gcc }
+      - run: gh release upload "$TAG" Prism.exe --clobber

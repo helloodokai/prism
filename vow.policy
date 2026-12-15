@@ -1,0 +1,9 @@
+// What Prism may ever do. Only models.vow and research.vow use the network: they send the map to the provider
+// chosen at the start, at the endpoint saved with it. Only vault.vow runs other programs: the system's own
+// store for secrets (security on a Mac, PowerShell's DPAPI on Windows, secret-tool on Linux).
+allow Env;
+allow Fs(read);
+allow Fs(write);
+allow Net in "models.vow";
+allow Net in "research.vow";
+allow Proc in "vault.vow";

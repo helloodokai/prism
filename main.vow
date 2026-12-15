@@ -1,0 +1,417 @@
+// Prism: one thought in, many ways of seeing it out. A model grows, combines and rereads ideas as you move them.
+import "models";
+import "vault";
+import "research";
+import "maps";
+// vowc run main.vow --app
+// The page in ui/ draws the map, the dragging and the lens; every model call, every setting and every saved
+// file goes through here. At the first start the page asks which provider and model to use (see `setup`).
+
+// One idea on the map: its name and a short note on why it is there.
+struct Idea { name: str, note: str, }
+
+const MAX_NAME: i64 = 32;
+
+// The concepts around a new thought, near ones and surprising far ones. Empty if the model is not there.
+pub fn seed(thought: str) -> List[Idea] uses Net, Proc, Env, Fs(read)
+  requires thought.trim().len > 0
+{
+    let ask = f"Give 7 concepts that orbit the idea \"{thought.trim()}\". Mix close ones with surprising far ones: an object, a feeling, a field of study, a person or place, a fact.";
+    let reply = ask_model(ask, idea_shape());
+    return ideas_from(reply, list_of([thought]), 7);
+}
+
+// More ideas growing out of one, none already on the map.
+pub fn grow(name: str, root: str, taken: List[str]) -> List[Idea] uses Net, Proc, Env, Fs(read)
+  requires name.trim().len > 0
+{
+    let ask = f"A map of ideas grew from \"{root}\" and already holds: {join(taken, ", ")}. Give 4 new concepts that grow out of \"{name}\", none of them already on the map.";
+    let reply = ask_model(ask, idea_shape());
+    return ideas_from(reply, taken, 4);
+}
+
+// The idea born when two meet: unexpected but true. An idea with no name if the model is not there.
+pub fn fuse(a: str, b: str) -> Idea uses Net, Proc, Env, Fs(read)
+  requires a.trim().len > 0 and b.trim().len > 0
+{
+    let ask = f"Two ideas collide: \"{a}\" and \"{b}\". Name the one concept born from both, unexpected but true. Not a mix of the two words.";
+    let reply = ask_model(ask, "name: str 'one to three words', note: str 'why it joins them, under 14 words'");
+    return idea_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+}
+
+// The same idea seen through a lens: as a child would see it, in the year 2100, as its opposite.
+pub fn reframe(name: str, lens: str) -> Idea uses Net, Proc, Env, Fs(read)
+  requires name.trim().len > 0 and lens.trim().len > 0
+{
+    let ask = f"Look at the idea \"{name}\" through this lens: {lens}. What does it become? Name what you see, not the lens.";
+    let reply = ask_model(ask, "name: str 'one to three words', note: str 'what changed, under 12 words'");
+    return idea_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+}
+
+// The model's answer in a shape, as JSON; "{}" if there is no model set up or it did not answer.
+fn ask_model(prompt: str, shape: str) -> str uses Net, Proc, Env, Fs(read) {
+    let s = load();
+    if s.model == "" { return "{}"; }
+    let a = complete(engine(s), system(), prompt, shape);
+    return if a.ok { a.text } else { "{}" };
+}
+
+// Who answers, from the settings.
+fn engine(s: Settings) -> Engine
+  example engine(with_account(Settings { kind: "openai", model: "m", ollama: Account { key: "", endpoint: "", }, anthropic: Account { key: "", endpoint: "", }, openai: Account { key: "", endpoint: "", }, search: "", }, "openai", Account { key: "k", endpoint: "", })) == Engine { kind: "openai", base: "https://api.openai.com/v1", key: "k", model: "m", }
+{
+    let a = account(s, s.kind);
+    return Engine { kind: s.kind, base: base_url(s.kind, a.endpoint), key: a.key, model: s.model, };
+}
+
+// ---- setup -----------------------------------------------------------------------------------------------
+
+// What the setup screen shows: the choice so far, each provider's endpoint, whether a key is saved for it
+// (never the key), and where the settings are kept.
+pub struct Choice { kind: str, model: str, endpoint: str, key: bool, }
+pub struct Setup { kind: str, model: str, ollama: Choice, anthropic: Choice, openai: Choice, search: bool, kept: str, }
+
+pub fn setup() -> Setup uses Proc, Env, Fs(read) {
+    let s = load();
+    return Setup { kind: s.kind, model: s.model, ollama: choice(s, "ollama"), anthropic: choice(s, "anthropic"),
+                   openai: choice(s, "openai"), search: s.search != "", kept: where_kept(), };
+}
+
+fn choice(s: Settings, kind: str) -> Choice
+  example choice(with_account(blank(), "anthropic", Account { key: "k", endpoint: "", }), "anthropic").key
+  example not choice(blank(), "openai").key
+{
+    let a = account(s, kind);
+    return Choice { kind: kind, model: if s.kind == kind { s.model } else { "" }, endpoint: a.endpoint, key: a.key != "", };
+}
+
+// The models a provider offers. `key` is one just typed, or "" to use the saved one, which is only ever sent
+// to the endpoint it was saved with.
+pub fn models(kind: str, endpoint: str, key: str) -> Found uses Net, Proc, Env, Fs(read)
+  requires kind == "ollama" or kind == "anthropic" or kind == "openai"
+{
+    if not endpoint_ok(endpoint.trim()) { return Found { ok: false, models: list(str), why: "Use an https address, or http://localhost.", }; }
+    let k = key_for(account(load(), kind), endpoint, key);
+    if kind != "ollama" and k == "" and endpoint.trim() == "" { return Found { ok: false, models: list(str), why: "Paste a key first.", }; }
+    return discover(kind, base_url(kind, endpoint), k);
+}
+
+// Saves the choice: a provider, its endpoint and key ("" keeps the saved key), and a model. Gives back ""
+// or what is wrong.
+pub fn choose(kind: str, endpoint: str, key: str, model: str) -> str uses Proc, Env, Fs(read), Fs(write)
+  requires kind == "ollama" or kind == "anthropic" or kind == "openai"
+  requires model.trim().len > 0
+{
+    let e = endpoint.trim();
+    if not endpoint_ok(e) { return "Use an https address, or http://localhost."; }
+    var s = load();
+    s = with_account(s, kind, Account { key: key_for(account(s, kind), e, key), endpoint: e, });
+    s.kind = kind;
+    s.model = model.trim();
+    return if store(s) { "" } else { "Could not save the settings." };
+}
+
+// Removes a provider's saved key, or the Ollama web search key when `kind` is "search".
+pub fn forget_key(kind: str) -> str uses Proc, Env, Fs(read), Fs(write)
+  requires kind == "ollama" or kind == "anthropic" or kind == "openai" or kind == "search"
+{
+    var s = load();
+    if kind == "search" { s.search = ""; }
+    else { s = with_account(s, kind, Account { key: "", endpoint: account(s, kind).endpoint, }); }
+    return if store(s) { "" } else { "Could not save the settings." };
+}
+
+// Saves an Ollama key, used only for web search in reports when the provider is Ollama.
+pub fn save_search_key(key: str) -> str uses Proc, Env, Fs(read), Fs(write)
+  requires key.trim().len > 0
+{
+    var s = load();
+    s.search = key.trim();
+    return if store(s) { "" } else { "Could not save the settings." };
+}
+
+// Which model is answering, for the corner of the window.
+pub fn model_name() -> str uses Proc, Env, Fs(read) {
+    return short_model(load().model);
+}
+
+// ---- saved maps -------------------------------------------------------------------------------------------
+
+// Saves the map the page is showing, as its JSON, under the id the page gave it. Maps live in Documents/Prism.
+pub fn save_map(id: str, doc: str) -> bool uses Env, Fs(write)
+  requires map_id_ok(id)
+  requires json_valid(doc)
+{
+    return save_doc(id, doc);
+}
+
+// The saved maps, the most recent first.
+pub fn maps() -> List[MapInfo] uses Env, Fs(read) {
+    return list_docs();
+}
+
+// A saved map's JSON, or "" if it is gone.
+pub fn open_map(id: str) -> str uses Env, Fs(read)
+  requires map_id_ok(id)
+{
+    return open_doc(id);
+}
+
+// Removes a saved map's file.
+pub fn remove_map(id: str) -> bool uses Env, Fs(write)
+  requires map_id_ok(id)
+{
+    return remove_doc(id);
+}
+
+// ---- research --------------------------------------------------------------------------------------------
+
+// A report on the map, researched on the web by the provider set up at the start. `map` is its outline.
+// The page passes no address or key: the map goes only where the saved settings say.
+pub fn research(map: str) -> Report uses Net, Proc, Env, Fs(read)
+  requires map.trim().len > 0
+{
+    let s = load();
+    if s.model == "" { return Report { ok: false, text: "Choose a model first.", sources: list(Source), how: "", }; }
+    return report(engine(s), s.search, map);
+}
+
+// ---- export ----------------------------------------------------------------------------------------------
+
+// One idea as the page hands it over to be written down. `kind` is seed, idea, fusion or reframe;
+// `parent` is the place in the list of the idea it came from (-1 for a thought you typed), `other` the
+// second idea of a fusion, `lens` the lens a reframe was seen through.
+pub struct Node { name: str, note: str, kind: str, parent: i64, other: str, lens: str, }
+
+// The map as a Markdown outline: each thought you typed is a heading, everything that grew from it nests below.
+pub fn outline(nodes: List[Node]) -> str {
+    var out = "";
+    for i in 0..nodes.len {
+        if is_root(nodes, i) {
+            if out != "" { out += "\n"; }
+            out += heading(nodes[i]) + branch(nodes, i, 0);
+        }
+    }
+    return out;
+}
+
+// Saves an export in Downloads/Prism under a name of its own and gives back where it went, or "" if it
+// could not. `base64` is the file's bytes; `name` is cut down to letters, digits and dashes.
+pub fn save_export(name: str, ext: str, base64: str) -> str uses Env, Fs(read), Fs(write)
+  requires ext == "png" or ext == "svg" or ext == "mp4" or ext == "md"
+{
+    let home = env("HOME", env("USERPROFILE", ""));
+    if home == "" { return ""; }
+    let folder = f"{home}/Downloads/Prism";
+    if not make_dir(folder) { return ""; }
+    let stem = file_stem(name);
+    var path = f"{folder}/{stem}.{ext}";
+    var n = 2;
+    while file_exists(path) {
+        path = f"{folder}/{stem}-{n}.{ext}";
+        n += 1;
+    }
+    write_file(path, base64_decode(base64));
+    return path;
+}
+
+// A thought you typed, or an idea whose parent is gone.
+fn is_root(nodes: List[Node], i: i64) -> bool
+  requires i >= 0 and i < nodes.len
+  example is_root(list_of([node("Tides", "seed", -1)]), 0)
+  example is_root(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0)]), 1) == false
+  example is_root(list_of([node("Moon", "idea", 0)]), 0)
+{
+    let p = nodes[i].parent;
+    return p < 0 or p >= i;
+}
+
+// Everything that grew from nodes[at], one bullet per idea, indented by depth. A child always comes after
+// its parent in the list, so this always ends.
+fn branch(nodes: List[Node], at: i64, depth: i64) -> str
+  requires depth >= 0
+  example branch(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0), node("Gravity", "idea", 1)]), 0, 0) == "- **Moon**\n  - **Gravity**\n"
+  example branch(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0)]), 1, 0) == ""
+{
+    var out = "";
+    for i in at + 1..nodes.len {
+        if nodes[i].parent == at {
+            out += indent(depth) + bullet(nodes[i]) + "\n" + branch(nodes, i, depth + 1);
+        }
+    }
+    return out;
+}
+
+fn heading(n: Node) -> str
+  example heading(node("Tides", "seed", -1)) == "# Tides\n\n"
+  example heading(Node { name: "Tides", note: "the sea breathing", kind: "seed", parent: -1, other: "", lens: "", }) == "# Tides\n\nthe sea breathing\n\n"
+{
+    if n.note == "" { return f"# {n.name}\n\n"; }
+    return f"# {n.name}\n\n{n.note}\n\n";
+}
+
+// One idea as a bullet: bold, a fusion says what it joined, a reframe is in italics with its lens.
+fn bullet(n: Node) -> str
+  example bullet(node("Moon", "idea", 0)) == "- **Moon**"
+  example bullet(Node { name: "Moon", note: "pulls the sea", kind: "idea", parent: 0, other: "", lens: "", }) == "- **Moon**: pulls the sea"
+  example bullet(Node { name: "Orbit", note: "", kind: "fusion", parent: 0, other: "Sea", lens: "", }) == "- **Orbit** (with Sea)"
+  example bullet(Node { name: "Orbit", note: "", kind: "fusion", parent: 0, other: "", lens: "", }) == "- **Orbit**"
+  example bullet(Node { name: "Splash Kingdom", note: "", kind: "reframe", parent: 0, other: "", lens: "A child", }) == "- *Splash Kingdom* (A child)"
+{
+    var s = f"- **{n.name}**";
+    if n.kind == "reframe" { s = f"- *{n.name}* ({n.lens})"; }
+    if n.kind == "fusion" and n.other != "" { s = f"- **{n.name}** (with {n.other})"; }
+    if n.note != "" { s += f": {n.note}"; }
+    return s;
+}
+
+fn indent(depth: i64) -> str
+  requires depth >= 0
+  example indent(0) == ""
+  example indent(2) == "    "
+{
+    var s = "";
+    for i in 0..depth { s += "  "; }
+    return s;
+}
+
+// A file name from an idea: lower case letters, digits and single dashes, never empty, at most 40 long.
+fn file_stem(name: str) -> str
+  ensures result.len > 0 and result.len <= 40
+  example file_stem("Hands free") == "hands-free"
+  example file_stem("../../etc/passwd") == "etc-passwd"
+  example file_stem("  Cities at night!  ") == "cities-at-night"
+  example file_stem("") == "prism"
+  example file_stem("Ünïcode") == "n-code"
+  example file_stem("az 09") == "az-09"
+  example file_stem("`{/:") == "prism"
+  example file_stem("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bc") == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  example file_stem("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+{
+    let low = to_lower(name);
+    var s = "";
+    var dash = false;
+    for i in 0..low.len {
+        let c = low[i];
+        let keep = (c >= "a"[0] and c <= "z"[0]) or (c >= "0"[0] and c <= "9"[0]);
+        if keep {
+            if dash and s.len > 0 { s += "-"; }
+            s += c as str;
+            dash = false;
+        } else {
+            dash = true;
+        }
+    }
+    if s.len > 40 { s = s[0..40]; }
+    if s.len > 0 and s[s.len - 1] == "-"[0] { s = s[0..s.len - 1]; }
+    if s == "" { return "prism"; }
+    return s;
+}
+
+// A bare node for examples.
+fn node(name: str, kind: str, parent: i64) -> Node {
+    return Node { name: name, note: "", kind: kind, parent: parent, other: "", lens: "", };
+}
+
+fn system() -> str {
+    return "You are a mind-mapping engine. You answer with short, vivid concept names, never sentences, and notes a curious person would enjoy.";
+}
+
+fn idea_shape() -> str
+  example json_valid(json_schema(idea_shape()))
+{
+    return "ideas: [{name: str 'one to three words', note: str 'why it belongs, under 10 words'}]";
+}
+
+// The ideas in a model's reply, cleaned, without repeats or anything already taken, at most `most`.
+fn ideas_from(reply: str, taken: List[str], most: i64) -> List[Idea]
+  requires most >= 0
+  ensures result.len <= most
+  example ideas_from("{\"ideas\": [{\"name\": \"Moon\", \"note\": \"pulls\"}]}", list(str), 5)[0].name == "Moon"
+  example ideas_from("{\"ideas\": [{\"name\": \"moon\"}, {\"name\": \"Moon.\"}, {\"name\": \"Sea\"}]}", list(str), 5).len == 2
+  example ideas_from("{\"ideas\": [{\"name\": \"Tide\"}, {\"name\": \"Sea\"}]}", list_of(["tide"]), 5).len == 1
+  example ideas_from("{\"ideas\": [{\"name\": \"A\"}, {\"name\": \"B\"}, {\"name\": \"C\"}]}", list(str), 2).len == 2
+  example ideas_from("not json", list(str), 5).len == 0
+{
+    var seen = map(str, bool);
+    for t in taken { seen.set(to_lower(clean_name(t)), true); }
+    var out = list(Idea);
+    let n = json_len(reply, "ideas");
+    var i = 0;
+    while i < n and out.len < most {
+        let s = idea_of(json_str(reply, f"ideas.{i}.name", ""), json_str(reply, f"ideas.{i}.note", ""));
+        let key = to_lower(s.name);
+        if s.name != "" and not seen.has(key) {
+            seen.set(key, true);
+            out.push(s);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// An idea from a name and note as a model wrote them.
+fn idea_of(name: str, note: str) -> Idea
+  example idea_of(" \"Moon\". ", " pulls the sea ") == Idea { name: "Moon", note: "pulls the sea", }
+{
+    return Idea { name: clean_name(name), note: note.trim(), };
+}
+
+// A name without quotes, stray full stops or extra space, and never longer than MAX_NAME.
+fn clean_name(raw: str) -> str
+  ensures result.len <= MAX_NAME
+  example clean_name("  \"Moon gravity\". ") == "Moon gravity"
+  example clean_name("'jazz'") == "jazz"
+  example clean_name("Tide") == "Tide"
+  example clean_name("") == ""
+  example clean_name("A very long concept name that keeps on going") == "A very long concept name that"
+  example clean_name("abc efghijklmnopqrstuvwxyz012345") == "abc efghijklmnopqrstuvwxyz012345"
+  example clean_name("a bcdefghijklmnopqrstuvwxyz0123456789") == "a"
+  example clean_name(".") == ""
+{
+    var s = raw.trim();
+    while s.len > 0 and is_trim_mark(s[0]) { s = s[1..s.len]; }
+    while s.len > 0 and is_trim_mark(s[s.len - 1]) { s = s[0..s.len - 1]; }
+    if s.len <= MAX_NAME { return s; }
+    let cut = s[0..MAX_NAME];
+    let space = last_space(cut);
+    if space > 0 { return cut[0..space]; }
+    return cut;
+}
+
+fn is_trim_mark(c: u8) -> bool
+  example is_trim_mark("\""[0])
+  example is_trim_mark("a"[0]) == false
+{
+    return c == "\""[0] or c == "'"[0] or c == "."[0] or c == " "[0] or c == "*"[0] or c == "`"[0];
+}
+
+// Where the last space is, or -1.
+fn last_space(s: str) -> i64
+  example last_space("a b c") == 3
+  example last_space("abc") == -1
+  example last_space(" ab") == 0
+  example last_space("ab ") == 2
+{
+    var i = s.len - 1;
+    while i >= 0 {
+        if s[i] == " "[0] { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+// A model setting as a short label: "ollama:gemma4:12b-mlx" is "gemma4 12b-mlx".
+fn short_model(m: str) -> str
+  example short_model("ollama:gemma4:12b-mlx") == "gemma4 12b-mlx"
+  example short_model("mlx-community/gemma-3-4b-it-4bit") == "gemma-3-4b-it-4bit"
+  example short_model("") == "no model set"
+  example short_model("/gemma") == "gemma"
+{
+    if m == "" { return "no model set"; }
+    var s = m;
+    if s.starts_with("ollama:") { s = s[7..s.len]; }
+    let slash = s.find("/");
+    if slash >= 0 { s = s[slash + 1..s.len]; }
+    return s.replace(":", " ");
+}

@@ -1,0 +1,4 @@
+dist/
+deploy/
+*.app
+.DS_Store
